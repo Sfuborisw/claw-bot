@@ -21,3 +21,6 @@ tmp/
 .vscode/
 .idea/
 .DS_Store
+
+claw_bot.db
+*.db

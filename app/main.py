@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.responses import Response
 
 from .config import settings
+from . import db
 from .listener import listen_forever
 from .signal_client import signal_client
 
@@ -23,6 +24,8 @@ logger = logging.getLogger("claw.main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logger.info("Initialising database")
+    db.init_db()
     logger.info("Starting CLAW BOT listener task")
     task = asyncio.create_task(listen_forever())
     yield

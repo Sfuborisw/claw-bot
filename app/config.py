@@ -11,6 +11,14 @@ class Settings(BaseSettings):
     signal_api_port: int = 8080
     app_port: int = 8000
 
+    # Claude API
+    anthropic_api_key: str = ""
+    claude_model: str = "claude-sonnet-4-6"
+    # How many past turns (user+assistant messages) to send as context.
+    history_turns: int = 20
+    # SQLite database file for memory + profile.
+    db_path: str = "claw_bot.db"
+
     @property
     def signal_api_base(self) -> str:
         return f"http://{self.signal_api_host}:{self.signal_api_port}"
