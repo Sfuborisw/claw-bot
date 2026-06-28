@@ -1,0 +1,23 @@
+# 機密 — 絕對唔可以上 GitHub
+.env
+
+# Signal 帳號資料（link 後生成，含 keys）
+signal-cli-config/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# 生成嘅圖表 / 暫存
+*.png
+*.jpg
+charts/
+tmp/
+
+# IDE
+.vscode/
+.idea/
+.DS_Store
