@@ -1,9 +1,19 @@
 """Bot logic. Phase 1 = echo. Later phases swap this for the orchestrator."""
+
 import logging
 
 from .signal_client import signal_client
 
 logger = logging.getLogger("claw.bot")
+
+# Invisible marker prefixed to every bot reply. Because Note to Self
+# mirrors our own outgoing messages back to the listener, we use this
+# to recognise and skip the bot's own messages (see listener.py).
+BOT_MARKER = "\u2063"
+
+
+async def _reply(recipient: str, text: str) -> None:
+    await signal_client.send_text(recipient, f"{BOT_MARKER}{text}")
 
 
 async def handle_message(sender: str, text: str) -> None:
@@ -21,11 +31,11 @@ async def handle_message(sender: str, text: str) -> None:
     lowered = text.lower()
 
     if lowered == "ping":
-        await signal_client.send_text(sender, "pong 🦞 CLAW BOT 在線")
+        await _reply(sender, "pong 🦞 CLAW BOT 在線")
         return
 
     if lowered == "help":
-        await signal_client.send_text(
+        await _reply(
             sender,
             "CLAW BOT (Phase 1)\n"
             "  ping  — 測試在線\n"
@@ -35,4 +45,4 @@ async def handle_message(sender: str, text: str) -> None:
         return
 
     # Default: echo
-    await signal_client.send_text(sender, f"你講: {text}")
+    await _reply(sender, f"你講: {text}")

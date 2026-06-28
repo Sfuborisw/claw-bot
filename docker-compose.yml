@@ -6,7 +6,6 @@ services:
       # json-rpc mode keeps signal-cli running and enables the
       # websocket receive endpoint we use for real-time messages.
       - MODE=json-rpc
-      - AUTO_RECEIVE_SCHEDULE=0 22 * * *
     ports:
       - "8080:8080"
     volumes:
