@@ -1,53 +1,113 @@
-# CLAW BOT — Phase 1 (Echo Bot)
+# CLAW BOT 🦞
 
-獨立運作嘅 AI Agent，透過 Signal 收發訊息。Phase 1 目標：打通 Signal ↔ Python，得到一個可以收訊息、回文字同圖片嘅 echo bot。
+獨立運作嘅個人 AI Agent，透過 **Signal** 收發訊息。跑喺自己機，唔依賴雲端。
+
+目標係一個 24/7 幫手：追蹤交易假設（連 Hypothesis Log）、做個人助理、自動 summary 半導體 / AI 市場新聞，支援定時早報同事件觸發 alert。
+
+---
+
+## 開發進度
+
+| Phase | 內容 | 狀態 |
+|-------|------|------|
+| **Phase 1** | Signal 收發地基（echo bot） | ✅ 完成 |
+| Phase 2 | Claude API + LangGraph intent routing + user profile | ⏳ 規劃中 |
+| Phase 3 | Hypothesis Log 整合（自然語言查詢 / 新增 / 更新） | 待做 |
+| Phase 4 | APScheduler 定時任務 + 每日早報（含圖表） | 待做 |
+| Phase 5 | 事件觸發 + 股價 / 新聞 alert | 待做 |
+
+---
 
 ## 架構
 
 ```
-Signal app  ──(websocket)──►  Python listener  ──►  bot logic
-     ▲                                                   │
-     └──────────(REST POST /v2/send)──────────  signal_client
+Signal app  ──(websocket)──►  listener  ──►  bot logic  ──►  Claude API（Phase 2+）
+     ▲                                            │
+     └──────────(REST /v2/send)──────────  signal_client
 ```
 
-`signal-cli-rest-api` 跑喺 Docker，包住 signal-cli 做一個 REST + websocket API，Python 唔使掂 Java。
+`signal-cli-rest-api` 行喺 Docker（json-rpc 模式），包住 signal-cli 做 REST + websocket API，Python 唔使掂 Java。FastAPI 啟動時把 websocket listener 當背景 task 跑。
 
-## 環境需求
+---
 
-- WSL / Ubuntu（你已有）
-- Docker + Docker Compose
-- Python 3.11+
-- 一個 Signal 帳號（你自己嘅手機）
+## 技術棧
 
-## 步驟
+- **通訊**：signal-cli-rest-api（Docker, json-rpc 模式）
+- **後端**：FastAPI + uvicorn
+- **收訊息**：websockets（自動重連）
+- **發訊息**：httpx → signal-cli REST
+- **設定**：pydantic-settings（讀 `.env`）
+- **環境**：WSL2 / Ubuntu、Python 3.11+、Docker Desktop
+
+---
+
+## 檔案結構
+
+```
+claw-bot/
+├── docker-compose.yml      signal-cli-rest-api 容器設定
+├── start.sh                一鍵啟動（容器 + bot）
+├── requirements.txt
+├── .env                    你嘅設定（唔會 commit）
+├── .env.example            範本
+├── .gitignore
+└── app/
+    ├── config.py           讀環境設定
+    ├── signal_client.py    發送文字 / 圖片 / 攞 link QR
+    ├── listener.py         websocket 收訊息 + 自動重連 + 防迴圈
+    ├── bot.py              訊息處理（Phase 1 = echo）
+    └── main.py             FastAPI app + 啟動 listener
+```
+
+---
+
+## 首次安裝
+
+### 0. 前置：Docker + WSL
+
+確認 WSL 入面用到 Docker：
+
+```bash
+docker --version
+docker compose version
+```
+
+如果 `command not found`，去 Docker Desktop → Settings → **Resources → WSL Integration**，開啟你個 Ubuntu，撳 Apply & restart。
+
+> ⚠️ 唔好喺 WSL `apt install docker.io` 另裝 Docker，會同 Docker Desktop 撞。
+> ⚠️ Project 要放喺 WSL 檔案系統（`~/projects/...`），唔好放 `/mnt/c/...`，否則又慢又出問題。
 
 ### 1. 設定環境變數
 
 ```bash
 cp .env.example .env
+nano .env
 ```
 
-編輯 `.env`，填入你嘅 Signal 號碼（國際格式，例如 `+1604xxxxxxx`）。
-`SIGNAL_NUMBER` 同 `OWNER_NUMBER` 通常一樣（你 link 自己部機）。
+兩個號碼都填**你 Signal 帳號註冊嗰個號碼**（國際格式，例如 `+852...`）。
+**重要**：呢個號碼一定要同下面 step 3 容器報嘅號碼**一模一樣**（連每個數字都要啱）。
 
-### 2. 起 signal-cli-rest-api 容器
+### 2. 起容器
 
 ```bash
 docker compose up -d
-docker compose logs -f          # 確認 container 起到
+docker compose logs -f      # 確認冇 fatal，停喺 running
 ```
 
-### 3. Link 你嘅 Signal 帳號（只需做一次）
+### 3. Link Signal 帳號（只需一次）
 
-裝 Python 依賴後起 FastAPI（見步驟 4），然後喺瀏覽器開：
+容器 ready 後，開瀏覽器去 `http://localhost:8000/link`（要先起 bot，見 step 4），會出 QR code。
 
+1. 手機 Signal → 設定 → 已連結裝置 → 連結新裝置
+2. 開到掃描畫面 **ready**，再 refresh 個 QR 頁面攞最新 QR，即刻掃（QR 有時效）
+3. 掃完**等 30 秒到 1 分鐘**，畀容器完成 registration
+
+確認帳號入咗容器（呢個號碼係權威，`.env` 要同佢一致）：
+
+```bash
+curl http://localhost:8080/v1/accounts
+# 應該出 ["+852..."]，copy 呢個號碼落 .env
 ```
-http://localhost:8000/link
-```
-
-會見到一個 QR code。喺手機開 Signal → 設定 → 已連結裝置 → 連結新裝置 → 掃描個 QR。
-
-> 注意：QR code 有時效，掃唔到就 refresh 個頁面再嚟一次。
 
 ### 4. 裝依賴 + 起 bot
 
@@ -59,45 +119,84 @@ pip install -r requirements.txt
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
-起咗之後 listener 會自動 connect websocket，log 會出 `Listener connected`。
+成功會見到：
 
-### 5. 測試
+```
+claw.listener INFO Listener connected, waiting for messages
+```
 
-用你嘅手機 Signal，搵返你自己個帳號（Note to Self 或者由另一部裝置）發：
+---
 
-- `ping` → bot 回 `pong 🦞 CLAW BOT 在線`
-- `help` → bot 回指令選單
-- 任何文字 → bot echo 返
+## 日常啟動
 
-或者用 API 手動測試發送：
+第一次裝完之後，每次開機淨係要：
+
+```bash
+cd ~/projects/claw-bot && ./start.sh
+```
+
+`start.sh` 會起容器同 bot。停 bot 撳 `Ctrl+C`；停容器 `docker compose down`。
+
+---
+
+## 測試
+
+確認號碼讀啱：
+
+```bash
+curl http://localhost:8000/health        # number 要同 /v1/accounts 一致
+```
+
+測發送：
 
 ```bash
 curl -X POST "http://localhost:8000/test/send?text=hello"
+# {"sent": true} = OK，手機 Note to Self 會收到
 ```
 
-## 檔案結構
+測雙向：手機 Note to Self 打 `ping` → 應回 `pong 🦞 CLAW BOT 在線`。
+其他指令：`help`（選單）、任何文字（echo）。
 
+---
+
+## Troubleshooting（實戰踩過嘅坑）
+
+**`docker: command not found`** — Docker Desktop 未開 WSL Integration。去 Settings → Resources → WSL Integration 開你個 distro。
+
+**`permission denied ... docker.sock`** — user 未入 docker group：
+```bash
+sudo usermod -aG docker $USER
 ```
-claw-bot/
-├── docker-compose.yml      signal-cli-rest-api 容器
-├── requirements.txt
-├── .env                    你嘅設定（唔好 commit）
-├── app/
-│   ├── config.py           環境設定
-│   ├── signal_client.py    發送文字 / 圖片 / 攞 QR
-│   ├── listener.py         websocket 收訊息 + 自動重連
-│   ├── bot.py              訊息處理（Phase 1 = echo）
-│   └── main.py             FastAPI app + 啟動 listener
+然後喺 Windows PowerShell 行 `wsl --shutdown`，重開 terminal。
+
+**容器一起就 fatal / 不停 restart** — 睇 `docker compose logs --tail 50`。曾撞過 `AUTO_RECEIVE_SCHEDULE can't be used with mode json-rpc`：json-rpc 模式唔可以用嗰個 env var，移除即可。
+
+**`/link` 出唔到 QR / listener 一直 Connection refused** — 容器未 running。`docker ps` 確認，再 `docker compose up -d`。
+
+**Linking device failed** — QR 過期（要 ready 好手機先 refresh 即掃）；或者 config 污糟，清走重 link：
+```bash
+docker compose down
+sudo rm -rf signal-cli-config
+docker compose up -d
 ```
+（記得手機「已連結裝置」移除舊嗰個殭屍 claw-bot）
 
-## 常見問題
+**`{"sent": false}` / `Specified account does not exist`** — `.env` 號碼同容器帳號唔一致。以 `curl http://localhost:8080/v1/accounts` 報嘅為準，逐個數字核對（試過 `685` vs `648` 一個 typo 搞咗好耐）。改完 `Ctrl+C` 完全重啟 uvicorn，`curl .../health` 確認。
 
-**listener 連唔到 websocket** — 確認 Docker container 喺 `MODE=json-rpc`（睇 `docker compose logs`），同埋 `.env` 個 port 啱。
+**Note to Self 打字冇反應** — 自己發畀自己嘅訊息行 `syncMessage` 唔係 `dataMessage`，listener 已 handle。若仍冇反應，確認 `/health` 同 `/v1/accounts` 號碼一致、listener log 有 `Listener connected`。
 
-**發訊息 400 / 500** — 多數係號碼格式錯（一定要國際格式 `+1...`），或者帳號未 link 成功。
+**`git push` 卡住 / timeout** — 多數係 Cloudflare WARP 干擾 WSL2 HTTPS，暫時閂 WARP 再 push。
 
-**Phase 1 完成標準** — 你喺 Signal 打字，bot 即時回覆。打通之後就可以入 Phase 2（接 Claude API 做真正對話）。
+---
+
+## 安全提示
+
+- `.env` 同 `signal-cli-config/` 含帳號機密，已喺 `.gitignore`，**唔好 commit**。
+- Commit 前一定 `git status` 確認呢兩個唔喺清單。
+- Repo 設 **Private**。
+
+---
 
 ## 下一步：Phase 2
 
-`bot.py` 嘅 `handle_message` 就係之後接 orchestrator 嘅位。Phase 2 會喺呢度加 LangGraph + Claude API，把 echo 換成真正嘅 AI 對話同 intent routing。
+`bot.py` 嘅 `handle_message` 就係接 orchestrator 嘅位。Phase 2 會喺呢度加 Claude API + LangGraph，把 echo 換成真正 AI 對話同 intent routing，並開始用 SQLite 記住 user 喜好。
