@@ -1,5 +1,4 @@
 """Listens for incoming Signal messages over the json-rpc websocket."""
-
 import asyncio
 import json
 import logging
@@ -15,14 +14,16 @@ logger = logging.getLogger("claw.listener")
 def _parse_envelope(raw: str) -> tuple[str, str] | None:
     """Extract (sender, text) from a signal-cli-rest-api envelope.
 
-    Handles two cases:
-      - dataMessage: a normal message someone sent to us.
-      - syncMessage.sentMessage: a message WE sent from another device,
-        which includes "Note to Self". signal-cli mirrors these as sync
-        messages, so the personal-assistant flow depends on reading them.
+    CLAW BOT is a personal assistant: it should ONLY respond to the
+    owner's "Note to Self" conversation. It must stay silent in groups
+    and must not auto-reply to messages other people send.
 
-    Returns None for envelopes with no text body (receipts, typing
-    indicators, reactions, read syncs, etc.).
+    We therefore only accept syncMessage.sentMessage where:
+      - it is NOT a group message (no groupInfo), and
+      - the destination is the owner's own number (Note to Self).
+
+    Everything else (dataMessage from others, group chatter, receipts,
+    typing indicators, reactions, read syncs) returns None.
     """
     try:
         data = json.loads(raw)
@@ -33,33 +34,30 @@ def _parse_envelope(raw: str) -> tuple[str, str] | None:
     envelope = data.get("envelope", {})
     own_number = settings.signal_number
 
-    # Case 1: normal incoming message.
-    data_message = envelope.get("dataMessage")
-    if data_message and data_message.get("message"):
-        sender = envelope.get("sourceNumber") or envelope.get("source")
-        if sender:
-            return sender, data_message["message"]
-
-    # Case 2: a message we sent ourselves from another device.
-    # For Note to Self, sync destination == our own number.
     sync_message = envelope.get("syncMessage")
-    if sync_message:
-        sent = sync_message.get("sentMessage")
-        if sent and sent.get("message"):
-            message_text = sent["message"]
-            # Skip the bot's own replies (they carry an invisible marker)
-            # to avoid an infinite Note-to-Self loop.
-            if message_text.startswith("\u2063"):
-                return None
-            destination = (
-                sent.get("destinationNumber") or sent.get("destination") or own_number
-            )
-            # Only react to Note to Self (we sent it to ourselves),
-            # not to outgoing messages we sent to other people.
-            if destination == own_number:
-                return own_number, message_text
+    if not sync_message:
+        return None
 
-    return None
+    sent = sync_message.get("sentMessage")
+    if not sent or not sent.get("message"):
+        return None
+
+    message_text = sent["message"]
+
+    # Skip the bot's own replies (invisible marker) to avoid a loop.
+    if message_text.startswith("\u2063"):
+        return None
+
+    # Ignore ANY group message. A Note to Self has no groupInfo.
+    if sent.get("groupInfo") is not None:
+        return None
+
+    # Only Note to Self: we sent it, addressed to our own number.
+    destination = sent.get("destinationNumber") or sent.get("destination")
+    if destination != own_number:
+        return None
+
+    return own_number, message_text
 
 
 async def listen_forever() -> None:
