@@ -11,8 +11,8 @@
 | Phase | 內容 | 狀態 |
 |-------|------|------|
 | **Phase 1** | Signal 收發地基（echo bot） | ✅ 完成 |
-| Phase 2 | Claude API + LangGraph intent routing + user profile | ⏳ 規劃中 |
-| Phase 3 | Hypothesis Log 整合（自然語言查詢 / 新增 / 更新） | 待做 |
+| **Phase 2** | Claude API 對話 + SQLite 記憶（對話歷史 + user profile） | ✅ 完成 |
+| Phase 3 | Hypothesis Log 整合（自然語言查詢 / 新增 / 更新）+ LangGraph routing | ⏳ 進行中 |
 | Phase 4 | APScheduler 定時任務 + 每日早報（含圖表） | 待做 |
 | Phase 5 | 事件觸發 + 股價 / 新聞 alert | 待做 |
 
@@ -21,12 +21,16 @@
 ## 架構
 
 ```
-Signal app  ──(websocket)──►  listener  ──►  bot logic  ──►  Claude API（Phase 2+）
-     ▲                                            │
-     └──────────(REST /v2/send)──────────  signal_client
+Signal app ──(websocket)──► listener ──► bot.py ──► claude_client ──► Claude API
+     ▲                                      │              │
+     └────(REST /v2/send)──── signal_client │              ▼
+                                            └────────► db.py (SQLite)
+                                                       對話記憶 + user profile
 ```
 
 `signal-cli-rest-api` 行喺 Docker（json-rpc 模式），包住 signal-cli 做 REST + websocket API，Python 唔使掂 Java。FastAPI 啟動時把 websocket listener 當背景 task 跑。
+
+訊息流程：listener 收到 Note to Self 訊息 → `bot.py` 判斷係 `/指令` 定一般對話 → 一般對話交 `claude_client` 帶埋 SQLite 記憶 call Claude → 回覆經 `signal_client` 發返。
 
 ---
 
@@ -36,6 +40,8 @@ Signal app  ──(websocket)──►  listener  ──►  bot logic  ──�
 - **後端**：FastAPI + uvicorn
 - **收訊息**：websockets（自動重連）
 - **發訊息**：httpx → signal-cli REST
+- **AI 核心**：Claude API（`claude-sonnet-4-6`）via anthropic SDK
+- **記憶**：SQLite + SQLAlchemy 2.0（對話歷史 + user profile）
 - **設定**：pydantic-settings（讀 `.env`）
 - **環境**：WSL2 / Ubuntu、Python 3.11+、Docker Desktop
 
@@ -52,11 +58,13 @@ claw-bot/
 ├── .env.example            範本
 ├── .gitignore
 └── app/
-    ├── config.py           讀環境設定
+    ├── config.py           讀環境設定（含 Claude API key / model）
     ├── signal_client.py    發送文字 / 圖片 / 攞 link QR
     ├── listener.py         websocket 收訊息 + 自動重連 + 防迴圈
-    ├── bot.py              訊息處理（Phase 1 = echo）
-    └── main.py             FastAPI app + 啟動 listener
+    ├── bot.py              訊息處理：/指令 + 一般對話轉 Claude
+    ├── claude_client.py    Claude API + system prompt + 帶記憶
+    ├── db.py               SQLite：對話歷史 + user profile
+    └── main.py             FastAPI app + 啟動 listener + init DB
 ```
 
 ---
@@ -86,6 +94,13 @@ nano .env
 
 兩個號碼都填**你 Signal 帳號註冊嗰個號碼**（國際格式，例如 `+852...`）。
 **重要**：呢個號碼一定要同下面 step 3 容器報嘅號碼**一模一樣**（連每個數字都要啱）。
+
+同時填埋 Claude API key（去 console.anthropic.com 拮，**唔同** claude.ai 訂閱，要另外充值）：
+
+```dotenv
+ANTHROPIC_API_KEY=sk-ant-你嘅key
+CLAUDE_MODEL=claude-sonnet-4-6
+```
 
 ### 2. 起容器
 
@@ -154,8 +169,17 @@ curl -X POST "http://localhost:8000/test/send?text=hello"
 # {"sent": true} = OK，手機 Note to Self 會收到
 ```
 
-測雙向：手機 Note to Self 打 `ping` → 應回 `pong 🦞 CLAW BOT 在線`。
-其他指令：`help`（選單）、任何文字（echo）。
+測雙向：手機 Note to Self 打 `/ping` → 應回 `pong 🦞 CLAW BOT 在線`。
+
+## 指令（Note to Self 入面打）
+
+- `/help` — 顯示指令選單
+- `/ping` — 測試在線
+- `/forget` — 清走對話記憶，重新開始
+- `/remember <事情>` — 叫 bot 記住一件關於你嘅事（存入 profile，之後對話都會帶）
+- 其他任何文字 — 交畀 Claude 回覆，帶埋最近對話記憶
+
+> CLAW BOT **淨係**回應你嘅 Note to Self，喺群組同收到其他人訊息時保持沉默。
 
 ---
 
@@ -197,6 +221,6 @@ docker compose up -d
 
 ---
 
-## 下一步：Phase 2
+## 下一步：Phase 3
 
-`bot.py` 嘅 `handle_message` 就係接 orchestrator 嘅位。Phase 2 會喺呢度加 Claude API + LangGraph，把 echo 換成真正 AI 對話同 intent routing，並開始用 SQLite 記住 user 喜好。
+接你現有嘅 **Hypothesis Log**（市場假設誌）SQLite DB，等你可以喺 Signal 直接用自然語言查 / 加 / 更新交易假設（例如「幫我查下昨天嘅 Hypothesis 有冇錯」）。同時引入 LangGraph 做 intent routing，判斷你嘅訊息係查假設、問市場、定一般對話，route 去對應嘅 handler。

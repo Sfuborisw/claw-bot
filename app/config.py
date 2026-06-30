@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     # SQLite database file for memory + profile.
     db_path: str = "claw_bot.db"
 
+    # Hypothesis Log API (runs as a separate service, default port 8001)
+    hypothesis_api_base: str = "http://localhost:8001"
+
     @property
     def signal_api_base(self) -> str:
         return f"http://{self.signal_api_host}:{self.signal_api_port}"

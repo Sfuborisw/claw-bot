@@ -6,7 +6,7 @@ goes to Claude with stored conversation context.
 import logging
 
 from . import db
-from .claude_client import generate_reply
+from .graph import run_graph
 from .signal_client import signal_client
 
 logger = logging.getLogger("claw.bot")
@@ -16,14 +16,17 @@ logger = logging.getLogger("claw.bot")
 BOT_MARKER = "\u2063"
 
 HELP_TEXT = (
-    "CLAW BOT 🦞 (Phase 2)\n"
-    "我而家識傾偈同記住對話。\n\n"
+    "CLAW BOT 🦞 (Phase 3)\n"
+    "識傾偈、記住對話，仲識查你嘅交易假設。\n\n"
     "指令：\n"
     "  /help    — 顯示呢個選單\n"
     "  /ping    — 測試在線\n"
     "  /forget  — 清走對話記憶（重新開始）\n"
     "  /remember <事情> — 叫我記住一件關於你嘅事\n\n"
-    "其他訊息 — 我會用 Claude 回覆你。"
+    "你可以問我：\n"
+    "  「列出我嘅假設」「MU 嗰個假設點?」「近期有冇中?」\n"
+    "  「我嘅勝率幾多?」「邊個訊號表現最好?」\n"
+    "  或者隨便傾偈，我會用 Claude 答你。"
 )
 
 
@@ -76,6 +79,6 @@ async def handle_message(sender: str, text: str) -> None:
         if handled:
             return
 
-    # Everything else -> Claude with memory.
-    reply = await generate_reply(text)
+    # Everything else -> LangGraph router (hypothesis / analysis / chat).
+    reply = await run_graph(text)
     await _reply(sender, reply)
