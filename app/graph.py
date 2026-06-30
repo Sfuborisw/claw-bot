@@ -19,12 +19,14 @@ from langgraph.graph import StateGraph, START, END
 from .claude_client import client, generate_reply
 from .config import settings
 from .hypothesis_client import hypothesis_client
+from . import hypothesis_create
 
 logger = logging.getLogger("claw.graph")
 
 
 class BotState(TypedDict):
     user_text: str
+    sender: str
     intent: str
     reply: str
 
@@ -39,9 +41,11 @@ async def route_intent(state: BotState) -> BotState:
             system=(
                 "你係一個 intent classifier。將用戶訊息分類做以下其中一個，"
                 "淨係回覆個 label，唔好有其他字：\n"
-                "- hypothesis_query：查詢/睇交易假設、某股票嘅假設、近期假設、"
-                "假設有冇命中/中唔中\n"
-                "- analysis：交易統計、勝率、命中率、按訊號或信心度嘅表現、相關性分析\n"
+                "- hypothesis_create：用戶想新增/記低一個交易假設"
+                "（通常會提到股票 + 買賣/睇升跌 + 價錢或信心）\n"
+                "- hypothesis_query：查詢/睇現有交易假設、某股票嘅假設、"
+                "近期假設、假設有冇命中\n"
+                "- analysis：交易統計、勝率、命中率、按訊號或信心度嘅表現、相關性\n"
                 "- chat：其他一般對話、閒聊、問題\n"
             ),
             messages=[{"role": "user", "content": user_text}],
@@ -53,7 +57,9 @@ async def route_intent(state: BotState) -> BotState:
         logger.exception("Intent routing failed, fallback to chat")
         label = "chat"
 
-    if "hypothesis" in label:
+    if "create" in label:
+        intent = "hypothesis_create"
+    elif "hypothesis" in label:
         intent = "hypothesis_query"
     elif "analysis" in label:
         intent = "analysis"
@@ -135,10 +141,19 @@ async def handle_chat(state: BotState) -> BotState:
     return {**state, "reply": reply}
 
 
+# --- Node: create hypothesis (starts the confirm flow) ---
+async def handle_create(state: BotState) -> BotState:
+    reply = await hypothesis_create.start_create(
+        state["sender"], state["user_text"]
+    )
+    return {**state, "reply": reply}
+
+
 def _build_graph():
     g = StateGraph(BotState)
     g.add_node("route", route_intent)
     g.add_node("hypothesis_query", handle_hypothesis)
+    g.add_node("hypothesis_create", handle_create)
     g.add_node("analysis", handle_analysis)
     g.add_node("chat", handle_chat)
 
@@ -148,11 +163,13 @@ def _build_graph():
         _pick_next,
         {
             "hypothesis_query": "hypothesis_query",
+            "hypothesis_create": "hypothesis_create",
             "analysis": "analysis",
             "chat": "chat",
         },
     )
     g.add_edge("hypothesis_query", END)
+    g.add_edge("hypothesis_create", END)
     g.add_edge("analysis", END)
     g.add_edge("chat", END)
     return g.compile()
@@ -161,8 +178,22 @@ def _build_graph():
 graph = _build_graph()
 
 
-async def run_graph(user_text: str) -> str:
+async def run_graph(user_text: str, sender: str) -> str:
+    # If a hypothesis draft is awaiting confirmation, this message is the
+    # answer (yes / no /補充) — handle it directly, skip intent routing.
+    if hypothesis_create.has_pending(sender):
+        confirm_reply = await hypothesis_create.handle_confirmation(
+            sender, user_text
+        )
+        if confirm_reply is not None:
+            return confirm_reply
+
     result = await graph.ainvoke(
-        {"user_text": user_text, "intent": "", "reply": ""}
+        {
+            "user_text": user_text,
+            "sender": sender,
+            "intent": "",
+            "reply": "",
+        }
     )
     return result["reply"]

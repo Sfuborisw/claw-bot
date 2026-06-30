@@ -43,6 +43,15 @@ class HypothesisClient:
     async def get_hypothesis(self, hypothesis_id: int) -> dict:
         return await self._get(f"/hypotheses/{hypothesis_id}")
 
+    async def create_hypothesis(self, payload: dict) -> dict:
+        """POST a new hypothesis. Raises httpx.HTTPStatusError on 4xx/5xx
+        so the caller can surface validation errors back to the user."""
+        url = f"{self.base}/hypotheses"
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.post(url, json=payload)
+        resp.raise_for_status()
+        return resp.json()
+
     # --- Signals ---
     async def list_signals(self) -> list[dict]:
         data = await self._get("/signals")

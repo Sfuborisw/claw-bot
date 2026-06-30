@@ -25,8 +25,10 @@ HELP_TEXT = (
     "  /remember <事情> — 叫我記住一件關於你嘅事\n\n"
     "你可以問我：\n"
     "  「列出我嘅假設」「MU 嗰個假設點?」「近期有冇中?」\n"
-    "  「我嘅勝率幾多?」「邊個訊號表現最好?」\n"
-    "  或者隨便傾偈，我會用 Claude 答你。"
+    "  「我嘅勝率幾多?」「邊個訊號表現最好?」\n\n"
+    "新增假設（會問你確認）：\n"
+    "  「MU 買入 145，睇升，信心 4，時框 1M」\n\n"
+    "或者隨便傾偈，我會用 Claude 答你。"
 )
 
 
@@ -80,5 +82,5 @@ async def handle_message(sender: str, text: str) -> None:
             return
 
     # Everything else -> LangGraph router (hypothesis / analysis / chat).
-    reply = await run_graph(text)
+    reply = await run_graph(text, sender)
     await _reply(sender, reply)
