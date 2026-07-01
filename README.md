@@ -12,8 +12,8 @@
 |-------|------|------|
 | **Phase 1** | Signal 收發地基（echo bot） | ✅ 完成 |
 | **Phase 2** | Claude API 對話 + SQLite 記憶（對話歷史 + user profile） | ✅ 完成 |
-| Phase 3 | Hypothesis Log 整合（自然語言查詢 / 新增 / 更新）+ LangGraph routing | ⏳ 進行中 |
-| Phase 4 | APScheduler 定時任務 + 每日早報（含圖表） | 待做 |
+| **Phase 3** | Hypothesis Log 整合（自然語言查詢 / 分析 / 新增）+ LangGraph routing | ✅ 完成 |
+| Phase 4 | APScheduler 定時任務 + 每日早報（含圖表） | ⏳ 進行中 |
 | Phase 5 | 事件觸發 + 股價 / 新聞 alert | 待做 |
 
 ---
@@ -21,16 +21,22 @@
 ## 架構
 
 ```
-Signal app ──(websocket)──► listener ──► bot.py ──► claude_client ──► Claude API
-     ▲                                      │              │
-     └────(REST /v2/send)──── signal_client │              ▼
-                                            └────────► db.py (SQLite)
-                                                       對話記憶 + user profile
+                                          ┌─► chat ──► claude_client ─► Claude API
+                                          │
+Signal ─(ws)─► listener ─► bot.py ─► graph.py (LangGraph router)
+   ▲                          │       │  ├─► hypothesis_query ─┐
+   └──(REST /v2/send)─ signal_client  │  ├─► hypothesis_create │─► hypothesis_client
+                                      │  └─► analysis ─────────┘     │ (HTTP)
+                                      ▼                              ▼
+                                  db.py (SQLite)            Hypothesis Log API
+                                  對話記憶 + profile          (獨立 service :8001)
 ```
 
 `signal-cli-rest-api` 行喺 Docker（json-rpc 模式），包住 signal-cli 做 REST + websocket API，Python 唔使掂 Java。FastAPI 啟動時把 websocket listener 當背景 task 跑。
 
-訊息流程：listener 收到 Note to Self 訊息 → `bot.py` 判斷係 `/指令` 定一般對話 → 一般對話交 `claude_client` 帶埋 SQLite 記憶 call Claude → 回覆經 `signal_client` 發返。
+訊息流程：listener 收到 Note to Self 訊息 → `bot.py` 判斷係 `/指令` 定一般訊息 → 一般訊息交 `graph.py` 嘅 LangGraph router，用 Claude 分類意圖（查假設 / 新增假設 / 分析 / 閒聊），route 去對應 handler。查詢同分析經 `hypothesis_client` call Hypothesis Log API；閒聊行 Claude 對話帶 SQLite 記憶；回覆經 `signal_client` 發返。
+
+> **解耦設計**：CLAW BOT 同 Hypothesis Log 係兩個獨立 project，各有各 SQLite DB。CLAW BOT 透過 HTTP API 同 Hypothesis Log 溝通（唔直接掂佢個 db），所以兩者可以各自運行同升級。
 
 ---
 
@@ -41,7 +47,9 @@ Signal app ──(websocket)──► listener ──► bot.py ──► claude
 - **收訊息**：websockets（自動重連）
 - **發訊息**：httpx → signal-cli REST
 - **AI 核心**：Claude API（`claude-sonnet-4-6`）via anthropic SDK
+- **意圖路由**：LangGraph（StateGraph + conditional edges）
 - **記憶**：SQLite + SQLAlchemy 2.0（對話歷史 + user profile）
+- **外部整合**：Hypothesis Log API（httpx，獨立 service :8001）
 - **設定**：pydantic-settings（讀 `.env`）
 - **環境**：WSL2 / Ubuntu、Python 3.11+、Docker Desktop
 
@@ -58,13 +66,16 @@ claw-bot/
 ├── .env.example            範本
 ├── .gitignore
 └── app/
-    ├── config.py           讀環境設定（含 Claude API key / model）
-    ├── signal_client.py    發送文字 / 圖片 / 攞 link QR
-    ├── listener.py         websocket 收訊息 + 自動重連 + 防迴圈
-    ├── bot.py              訊息處理：/指令 + 一般對話轉 Claude
-    ├── claude_client.py    Claude API + system prompt + 帶記憶
-    ├── db.py               SQLite：對話歷史 + user profile
-    └── main.py             FastAPI app + 啟動 listener + init DB
+    ├── config.py             讀環境設定（Claude key / Hypothesis API base）
+    ├── signal_client.py      發送文字 / 圖片 / 攞 link QR
+    ├── listener.py           websocket 收訊息 + 自動重連 + 防迴圈
+    ├── bot.py                訊息處理：/指令 + 一般訊息轉 LangGraph
+    ├── graph.py              LangGraph router：意圖分類 + 分流
+    ├── claude_client.py      Claude API + system prompt + 帶記憶
+    ├── hypothesis_client.py  Hypothesis Log API client（HTTP）
+    ├── hypothesis_create.py  新增假設流程（抽欄位 + 確認先寫）
+    ├── db.py                 SQLite：對話歷史 + user profile
+    └── main.py               FastAPI app + 啟動 listener + init DB
 ```
 
 ---
@@ -144,13 +155,21 @@ claw.listener INFO Listener connected, waiting for messages
 
 ## 日常啟動
 
-第一次裝完之後，每次開機淨係要：
+CLAW BOT 要連 Hypothesis Log，所以查/加假設嘅功能需要兩個 service 都開住。
 
 ```bash
+# Terminal 1 — Hypothesis Log（行喺 8001）
+cd ~/projects/hypothesis-log/backend
+source .venv/bin/activate
+uvicorn app.main:app --port 8001
+
+# Terminal 2 — CLAW BOT
 cd ~/projects/claw-bot && ./start.sh
 ```
 
-`start.sh` 會起容器同 bot。停 bot 撳 `Ctrl+C`；停容器 `docker compose down`。
+`start.sh` 會起 signal 容器同 bot，並等容器 ready 先起 bot。停 bot 撳 `Ctrl+C`；停容器 `docker compose down`。
+
+> 如果淨係想傾偈 / 用記憶功能，唔開 Hypothesis Log 都得；查/加假設嗰陣 bot 會提你「連唔到 Hypothesis Log」。
 
 ---
 
@@ -177,7 +196,15 @@ curl -X POST "http://localhost:8000/test/send?text=hello"
 - `/ping` — 測試在線
 - `/forget` — 清走對話記憶，重新開始
 - `/remember <事情>` — 叫 bot 記住一件關於你嘅事（存入 profile，之後對話都會帶）
-- 其他任何文字 — 交畀 Claude 回覆，帶埋最近對話記憶
+- 其他任何文字 — 交畀 LangGraph router 處理（查假設 / 新增假設 / 分析 / 閒聊）
+
+**自然語言操作 Hypothesis Log：**
+
+- 查詢：「列出我嘅假設」「MU 嗰個假設點?」「近期有冇中?」
+- 分析：「我嘅勝率幾多?」「邊個訊號表現最好?」「按信心度嘅命中率?」
+- 新增：「MU 買入 145，睇升，信心 7 成，1 個月」→ bot 抽欄位、顯示、等你覆 `yes` 先寫入
+
+> 新增假設備註：`confidence` 會由百分比/「幾成」自動換算做 1-5（7 成 → 4）。寫入前一定會問你確認，覆 `yes` 寫入、`no` 取消。
 
 > CLAW BOT **淨係**回應你嘅 Note to Self，喺群組同收到其他人訊息時保持沉默。
 
@@ -221,6 +248,6 @@ docker compose up -d
 
 ---
 
-## 下一步：Phase 3
+## 下一步：Phase 4
 
-接你現有嘅 **Hypothesis Log**（市場假設誌）SQLite DB，等你可以喺 Signal 直接用自然語言查 / 加 / 更新交易假設（例如「幫我查下昨天嘅 Hypothesis 有冇錯」）。同時引入 LangGraph 做 intent routing，判斷你嘅訊息係查假設、問市場、定一般對話，route 去對應嘅 handler。
+引入 APScheduler 做定時任務，等 CLAW BOT 由「你問先答」變成「主動搵你」。核心係**每日早報**：每朝自動 send 你關注股票（MU / 半導體）嘅股價、當日待驗證假設提醒、市場新聞摘要，並用 matplotlib 生成走勢圖經 Signal 圖片附件發畀你。
