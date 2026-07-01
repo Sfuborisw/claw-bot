@@ -5,8 +5,9 @@ goes to Claude with stored conversation context.
 """
 import logging
 
-from . import db
+from . import db, watchlist
 from .graph import run_graph
+from .scheduler import send_morning_report
 from .signal_client import signal_client
 
 logger = logging.getLogger("claw.bot")
@@ -16,19 +17,23 @@ logger = logging.getLogger("claw.bot")
 BOT_MARKER = "\u2063"
 
 HELP_TEXT = (
-    "CLAW BOT 🦞 (Phase 3)\n"
-    "識傾偈、記住對話，仲識查你嘅交易假設。\n\n"
+    "CLAW BOT 🦞 (Phase 4)\n"
+    "識傾偈、記憶、查交易假設，仲有每朝早報。\n\n"
     "指令：\n"
     "  /help    — 顯示呢個選單\n"
     "  /ping    — 測試在線\n"
-    "  /forget  — 清走對話記憶（重新開始）\n"
-    "  /remember <事情> — 叫我記住一件關於你嘅事\n\n"
-    "你可以問我：\n"
-    "  「列出我嘅假設」「MU 嗰個假設點?」「近期有冇中?」\n"
-    "  「我嘅勝率幾多?」「邊個訊號表現最好?」\n\n"
-    "新增假設（會問你確認）：\n"
-    "  「MU 買入 145，睇升，信心 4，時框 1M」\n\n"
-    "或者隨便傾偈，我會用 Claude 答你。"
+    "  /forget  — 清走對話記憶\n"
+    "  /remember <事情> — 記住一件關於你嘅事\n"
+    "  /watch <股票>   — 加落關注清單（例 /watch MU）\n"
+    "  /unwatch <股票> — 由關注清單移除\n"
+    "  /watchlist      — 睇關注清單\n"
+    "  /mute <股票>    — 早報唔出佢股價（驗證提醒照出）\n"
+    "  /unmute <股票>  — 取消靜音\n"
+    "  /report         — 即刻生成早報（測試用）\n\n"
+    "自然語言查/加假設：\n"
+    "  「列出我嘅假設」「我勝率幾多?」\n"
+    "  「MU 買入 145，睇升，信心 7 成，1 個月」\n\n"
+    "每朝 7:00am（交易日）自動 send 早報：關注股價 + 待驗證假設。"
 )
 
 
@@ -63,6 +68,61 @@ async def _handle_command(sender: str, text: str) -> bool:
         idx = sum(1 for k in existing if k.startswith("fact_")) + 1
         db.set_profile(f"fact_{idx}", arg)
         await _reply(sender, f"記住咗 ✅：{arg}")
+        return True
+
+    if cmd == "/watch":
+        if not arg:
+            await _reply(sender, "用法：/watch MU（加股票落關注清單）")
+            return True
+        current = watchlist.add_watch(arg)
+        await _reply(sender, f"已加入關注 👀：{', '.join(current) or '（空）'}")
+        return True
+
+    if cmd == "/unwatch":
+        if not arg:
+            await _reply(sender, "用法：/unwatch MU（由關注清單移除）")
+            return True
+        current = watchlist.remove_watch(arg)
+        await _reply(sender, f"已移除。手動關注：{', '.join(current) or '（空）'}")
+        return True
+
+    if cmd == "/watchlist":
+        full = await watchlist.get_full_watchlist()
+        manual = watchlist.get_manual_watchlist()
+        muted = watchlist.get_mutelist()
+        auto = [t for t in full if t not in manual]
+        msg = "👀 關注清單：\n"
+        msg += f"  手動：{', '.join(manual) or '（無）'}\n"
+        msg += f"  來自假設：{', '.join(auto) or '（無）'}"
+        if muted:
+            msg += f"\n  🔇 靜音（早報唔出價）：{', '.join(muted)}"
+        await _reply(sender, msg)
+        return True
+
+    if cmd == "/mute":
+        if not arg:
+            await _reply(sender, "用法：/mute TSLA（早報唔出佢股價，但驗證提醒照出）")
+            return True
+        current = watchlist.add_mute(arg)
+        await _reply(sender, f"🔇 已靜音：{', '.join(current)}\n（早報唔會再出佢股價；假設驗證提醒照出）")
+        return True
+
+    if cmd == "/unmute":
+        if not arg:
+            await _reply(sender, "用法：/unmute TSLA")
+            return True
+        current = watchlist.remove_mute(arg)
+        await _reply(sender, f"🔊 已取消靜音。仲靜音緊：{', '.join(current) or '（無）'}")
+        return True
+
+    if cmd == "/muted":
+        muted = watchlist.get_mutelist()
+        await _reply(sender, f"🔇 靜音清單：{', '.join(muted) or '（無）'}")
+        return True
+
+    if cmd == "/report":
+        await _reply(sender, "生成緊早報… ⏳")
+        await send_morning_report()
         return True
 
     return False

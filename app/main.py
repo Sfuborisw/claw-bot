@@ -13,6 +13,7 @@ from fastapi.responses import Response
 from .config import settings
 from . import db
 from .listener import listen_forever
+from .scheduler import start_scheduler, shutdown_scheduler
 from .signal_client import signal_client
 
 logging.basicConfig(
@@ -26,9 +27,13 @@ logger = logging.getLogger("claw.main")
 async def lifespan(app: FastAPI):
     logger.info("Initialising database")
     db.init_db()
+    logger.info("Starting scheduler")
+    start_scheduler()
     logger.info("Starting CLAW BOT listener task")
     task = asyncio.create_task(listen_forever())
     yield
+    logger.info("Shutting down scheduler")
+    shutdown_scheduler()
     logger.info("Shutting down listener task")
     task.cancel()
     try:

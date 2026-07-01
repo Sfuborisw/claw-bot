@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     # Hypothesis Log API (runs as a separate service, default port 8001)
     hypothesis_api_base: str = "http://localhost:8001"
 
+    # Morning report schedule (local time, weekdays only)
+    report_timezone: str = "America/Vancouver"
+    report_hour: int = 7
+    report_minute: int = 0
+
     @property
     def signal_api_base(self) -> str:
         return f"http://{self.signal_api_host}:{self.signal_api_port}"

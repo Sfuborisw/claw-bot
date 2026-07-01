@@ -13,7 +13,8 @@
 | **Phase 1** | Signal 收發地基（echo bot） | ✅ 完成 |
 | **Phase 2** | Claude API 對話 + SQLite 記憶（對話歷史 + user profile） | ✅ 完成 |
 | **Phase 3** | Hypothesis Log 整合（自然語言查詢 / 分析 / 新增）+ LangGraph routing | ✅ 完成 |
-| Phase 4 | APScheduler 定時任務 + 每日早報（含圖表） | ⏳ 進行中 |
+| **Phase 4a** | APScheduler 每日早報（股價 + 待驗證假設提醒）+ 關注清單 / 靜音 | ✅ 完成 |
+| Phase 4b | 早報加 matplotlib 走勢圖 | 待做 |
 | Phase 5 | 事件觸發 + 股價 / 新聞 alert | 待做 |
 
 ---
@@ -38,6 +39,8 @@ Signal ─(ws)─► listener ─► bot.py ─► graph.py (LangGraph router)
 
 > **解耦設計**：CLAW BOT 同 Hypothesis Log 係兩個獨立 project，各有各 SQLite DB。CLAW BOT 透過 HTTP API 同 Hypothesis Log 溝通（唔直接掂佢個 db），所以兩者可以各自運行同升級。
 
+> **定時早報**：`scheduler.py`（APScheduler）喺交易日 7am PT 觸發 → `morning_report.py` 由 `market.py`（yfinance 股價）+ `watchlist.py`（關注清單）+ Hypothesis Log API（待驗證假設）組成早報 → 經 Signal 主動發畀你。
+
 ---
 
 ## 技術棧
@@ -50,6 +53,8 @@ Signal ─(ws)─► listener ─► bot.py ─► graph.py (LangGraph router)
 - **意圖路由**：LangGraph（StateGraph + conditional edges）
 - **記憶**：SQLite + SQLAlchemy 2.0（對話歷史 + user profile）
 - **外部整合**：Hypothesis Log API（httpx，獨立 service :8001）
+- **定時任務**：APScheduler（AsyncIOScheduler，每日早報 Mon-Fri 7am PT）
+- **市場數據**：yfinance（股價，帶 error handling + 並發）
 - **設定**：pydantic-settings（讀 `.env`）
 - **環境**：WSL2 / Ubuntu、Python 3.11+、Docker Desktop
 
@@ -74,6 +79,10 @@ claw-bot/
     ├── claude_client.py      Claude API + system prompt + 帶記憶
     ├── hypothesis_client.py  Hypothesis Log API client（HTTP）
     ├── hypothesis_create.py  新增假設流程（抽欄位 + 確認先寫）
+    ├── market.py             yfinance 股價（error handling + 並發）
+    ├── watchlist.py          關注清單（假設 ticker + /watch + /mute）
+    ├── morning_report.py     早報生成（股價 + 待驗證假設）
+    ├── scheduler.py          APScheduler 定時早報
     ├── db.py                 SQLite：對話歷史 + user profile
     └── main.py               FastAPI app + 啟動 listener + init DB
 ```
@@ -196,7 +205,15 @@ curl -X POST "http://localhost:8000/test/send?text=hello"
 - `/ping` — 測試在線
 - `/forget` — 清走對話記憶，重新開始
 - `/remember <事情>` — 叫 bot 記住一件關於你嘅事（存入 profile，之後對話都會帶）
+- `/watch <股票>` — 加落關注清單（例 `/watch MU`）
+- `/unwatch <股票>` — 由手動關注清單移除
+- `/watchlist` — 睇關注清單（手動 + 來自假設 + 靜音狀態）
+- `/mute <股票>` — 早報唔出佢股價（假設驗證提醒照出）
+- `/unmute <股票>` — 取消靜音
+- `/report` — 即刻生成早報（測試用，唔使等 7am）
 - 其他任何文字 — 交畀 LangGraph router 處理（查假設 / 新增假設 / 分析 / 閒聊）
+
+**每日早報**：交易日（Mon-Fri）7:00am PT 自動 send，內容係關注清單股價（🟢升 🔴跌）+ 今日/逾期待驗證假設提醒。關注清單 = 手動 `/watch` + 有落假設嘅股票（自動），扣除 `/mute` 咗嘅（只影響股價顯示，唔影響驗證提醒）。
 
 **自然語言操作 Hypothesis Log：**
 
@@ -248,6 +265,6 @@ docker compose up -d
 
 ---
 
-## 下一步：Phase 4
+## 下一步：Phase 4b
 
-引入 APScheduler 做定時任務，等 CLAW BOT 由「你問先答」變成「主動搵你」。核心係**每日早報**：每朝自動 send 你關注股票（MU / 半導體）嘅股價、當日待驗證假設提醒、市場新聞摘要，並用 matplotlib 生成走勢圖經 Signal 圖片附件發畀你。
+早報加 matplotlib 走勢圖：抽關注股票（或重點如 MU）嘅近期價格，畫成 PNG，經 Signal 圖片附件連同早報一齊發。之後 Phase 5 做事件觸發 + 股價／新聞 alert。
