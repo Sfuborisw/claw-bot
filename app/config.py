@@ -27,6 +27,26 @@ class Settings(BaseSettings):
     report_hour: int = 7
     report_minute: int = 0
 
+    # --- News alert (Phase 5) ---
+    gnews_api_key: str = ""
+    news_lang: str = "en"
+    news_max_per_group: int = 10
+    # How often to check news, in hours (batch mode: 儲埋一次過 send).
+    news_check_hours: int = 4
+
+    # Config-driven keyword groups. Add 人物 / 持倉 groups here later
+    # without touching code. Each group = {name, query}. Query supports
+    # GNews boolean operators (quotes, AND, OR).
+    news_groups: list[dict] = [
+        {
+            "name": "半導體/AI",
+            "query": (
+                '("semiconductor" OR "HBM" OR "AI chip" OR "memory chip") '
+                'OR Micron OR Nvidia OR "SK Hynix"'
+            ),
+        },
+    ]
+
     @property
     def signal_api_base(self) -> str:
         return f"http://{self.signal_api_host}:{self.signal_api_port}"

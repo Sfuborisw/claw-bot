@@ -42,6 +42,15 @@ class Profile(Base):
     value: Mapped[str] = mapped_column(Text)
 
 
+class SeenNews(Base):
+    __tablename__ = "seen_news"
+
+    key: Mapped[str] = mapped_column(String(256), primary_key=True)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+
+
 engine = create_engine(f"sqlite:///{settings.db_path}", echo=False)
 
 
@@ -92,3 +101,37 @@ def clear_messages() -> int:
             session.delete(m)
         session.commit()
     return count
+
+
+def filter_unseen_news(keys: list[str]) -> list[str]:
+    """Return the subset of keys not yet in seen_news."""
+    if not keys:
+        return []
+    with Session(engine) as session:
+        existing = set(
+            session.scalars(
+                select(SeenNews.key).where(SeenNews.key.in_(keys))
+            ).all()
+        )
+    return [k for k in keys if k not in existing]
+
+
+def mark_news_seen(keys: list[str]) -> None:
+    if not keys:
+        return
+    with Session(engine) as session:
+        for k in keys:
+            if session.get(SeenNews, k) is None:
+                session.add(SeenNews(key=k))
+        session.commit()
+
+
+def prune_seen_news(keep: int = 1000) -> None:
+    """Keep only the most recent `keep` seen-news rows."""
+    with Session(engine) as session:
+        rows = session.scalars(
+            select(SeenNews).order_by(SeenNews.created_at.desc())
+        ).all()
+        for row in rows[keep:]:
+            session.delete(row)
+        session.commit()

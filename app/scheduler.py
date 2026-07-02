@@ -8,9 +8,11 @@ import logging
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
+from apscheduler.triggers.interval import IntervalTrigger
 
 from .config import settings
 from .morning_report import build_report
+from .news_alert import run_news_alert
 from .signal_client import signal_client
 
 logger = logging.getLogger("claw.scheduler")
@@ -50,12 +52,20 @@ def start_scheduler() -> None:
         id="morning_report",
         replace_existing=True,
     )
+    scheduler.add_job(
+        run_news_alert,
+        IntervalTrigger(hours=settings.news_check_hours),
+        id="news_alert",
+        replace_existing=True,
+    )
     scheduler.start()
     logger.info(
-        "Scheduler started: morning report at %02d:%02d %s (Mon-Fri)",
+        "Scheduler started: morning report at %02d:%02d %s (Mon-Fri), "
+        "news every %dh",
         settings.report_hour,
         settings.report_minute,
         settings.report_timezone,
+        settings.news_check_hours,
     )
 
 

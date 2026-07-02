@@ -7,6 +7,7 @@ import logging
 
 from . import db, watchlist
 from .graph import run_graph
+from .news_alert import run_news_alert
 from .scheduler import send_morning_report
 from .signal_client import signal_client
 
@@ -29,7 +30,8 @@ HELP_TEXT = (
     "  /watchlist      — 睇關注清單\n"
     "  /mute <股票>    — 早報唔出佢股價（驗證提醒照出）\n"
     "  /unmute <股票>  — 取消靜音\n"
-    "  /report         — 即刻生成早報（測試用）\n\n"
+    "  /report         — 即刻生成早報（測試用）\n"
+    "  /news           — 即刻檢查半導體/AI 新聞\n\n"
     "自然語言查/加假設：\n"
     "  「列出我嘅假設」「我勝率幾多?」\n"
     "  「MU 買入 145，睇升，信心 7 成，1 個月」\n\n"
@@ -123,6 +125,11 @@ async def _handle_command(sender: str, text: str) -> bool:
     if cmd == "/report":
         await _reply(sender, "生成緊早報… ⏳")
         await send_morning_report()
+        return True
+
+    if cmd == "/news":
+        await _reply(sender, "檢查緊新聞… 📰")
+        await run_news_alert()
         return True
 
     return False
