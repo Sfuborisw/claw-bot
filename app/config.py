@@ -31,8 +31,9 @@ class Settings(BaseSettings):
     gnews_api_key: str = ""
     news_lang: str = "en"
     news_max_per_group: int = 10
-    # How often to check news, in hours (batch mode: 儲埋一次過 send).
-    news_check_hours: int = 4
+    # Fixed local times to check news (cron hour field, comma-separated).
+    # e.g. "0,8,16" = 每日 00:00 / 08:00 / 16:00（本地時區）
+    news_hours: str = "0,8,16"
 
     # Config-driven keyword groups. Add 人物 / 持倉 groups here later
     # without touching code. Each group = {name, query}. Query supports

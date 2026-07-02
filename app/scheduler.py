@@ -8,7 +8,6 @@ import logging
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
-from apscheduler.triggers.interval import IntervalTrigger
 
 from .config import settings
 from .morning_report import build_report
@@ -54,18 +53,23 @@ def start_scheduler() -> None:
     )
     scheduler.add_job(
         run_news_alert,
-        IntervalTrigger(hours=settings.news_check_hours),
+        CronTrigger(
+            hour=settings.news_hours,
+            minute=0,
+            timezone=settings.report_timezone,
+        ),
         id="news_alert",
         replace_existing=True,
     )
     scheduler.start()
     logger.info(
         "Scheduler started: morning report at %02d:%02d %s (Mon-Fri), "
-        "news every %dh",
+        "news at %s %s",
         settings.report_hour,
         settings.report_minute,
         settings.report_timezone,
-        settings.news_check_hours,
+        settings.news_hours,
+        settings.report_timezone,
     )
 
 
