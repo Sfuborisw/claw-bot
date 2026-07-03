@@ -231,6 +231,12 @@ curl -X POST "http://localhost:8000/test/send?text=hello"
 
 **`docker: command not found`** — Docker Desktop 未開 WSL Integration。去 Settings → Resources → WSL Integration 開你個 distro。
 
+**`failed to connect to docker API ... no such file or directory` / `docker.sock` 連唔到（重開機後常見）** — Docker Desktop 未開，或者 WSL Integration 甩咗。
+1. 確認 Docker Desktop 開咗（右下角 whale icon，顯示 "Engine running"）。
+2. 如果彈 "WSL integration with distro unexpectedly stopped" → 撳 **Restart the WSL integration**（唔好撳 Skip）。
+3. 仲唔得 → Windows PowerShell 行 `wsl --shutdown`，等 10 秒，重開 terminal 再 `docker ps`。
+4. 想開機自動起：Docker Desktop → Settings → General → 剔 "Start Docker Desktop when you sign in"。
+
 **`permission denied ... docker.sock`** — user 未入 docker group：
 ```bash
 sudo usermod -aG docker $USER
@@ -253,7 +259,10 @@ docker compose up -d
 
 **Note to Self 打字冇反應** — 自己發畀自己嘅訊息行 `syncMessage` 唔係 `dataMessage`，listener 已 handle。若仍冇反應，確認 `/health` 同 `/v1/accounts` 號碼一致、listener log 有 `Listener connected`。
 
-**`git push` 卡住 / timeout** — 多數係 Cloudflare WARP 干擾 WSL2 HTTPS，暫時閂 WARP 再 push。
+**`git push` 卡住 / timeout，或 Claude API `APITimeoutError` / `httpcore.ConnectTimeout`，或 GNews 連唔到** — 好大機會係 **Cloudflare WARP**（或其他 VPN）干擾 WSL2 嘅 HTTPS 連線。WARP 會擋 `api.anthropic.com`、`github.com`、`gnews.io` 等 HTTPS。**閂咗 WARP（disconnect）再試**。呢個問題重開機後 WARP 自動啟動時特別容易撞到。
+- 快速確認係咪網絡問題：`curl -I https://api.anthropic.com`（timeout = 網絡被擋；有回應包括 401/403 = 網絡通）。
+- 想繼續用 WARP：設定 split tunnel / excluded apps，將 WSL 或上述 domain 排除。
+- 提示：如果打 `ping`（無斜線）都出 Claude timeout，係因為佢當一般訊息去 route（要 call Claude 分類意圖）。打 `/ping`（有斜線）純本地回覆，可用嚟確認 bot 本體正常、問題淨係喺 Claude 網絡。
 
 ---
 
