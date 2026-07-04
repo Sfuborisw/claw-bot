@@ -18,24 +18,52 @@ logger = logging.getLogger("claw.bot")
 BOT_MARKER = "\u2063"
 
 HELP_TEXT = (
-    "CLAW BOT 🦞 (Phase 4)\n"
-    "識傾偈、記憶、查交易假設，仲有每朝早報。\n\n"
+    "CLAW BOT 🦞\n"
+    "識傾偈、記憶、查/加交易假設、每日早報 + 新聞。\n\n"
     "指令：\n"
-    "  /help    — 顯示呢個選單\n"
+    "  /help    — 呢個選單\n"
+    "  /guide   — 詳細教點用 Hypothesis Log 📖\n"
     "  /ping    — 測試在線\n"
     "  /forget  — 清走對話記憶\n"
     "  /remember <事情> — 記住一件關於你嘅事\n"
     "  /watch <股票>   — 加落關注清單（例 /watch MU）\n"
     "  /unwatch <股票> — 由關注清單移除\n"
     "  /watchlist      — 睇關注清單\n"
-    "  /mute <股票>    — 早報唔出佢股價（驗證提醒照出）\n"
+    "  /mute <股票>    — 早報唔出佢股價\n"
     "  /unmute <股票>  — 取消靜音\n"
-    "  /report         — 即刻生成早報（測試用）\n"
+    "  /report         — 即刻生成早報\n"
     "  /news           — 即刻檢查半導體/AI 新聞\n\n"
-    "自然語言查/加假設：\n"
-    "  「列出我嘅假設」「我勝率幾多?」\n"
-    "  「MU 買入 145，睇升，信心 7 成，1 個月」\n\n"
-    "每朝 7:00am（交易日）自動 send 早報：關注股價 + 待驗證假設。"
+    "自動功能：交易日 7am 早報；每日 0/8/16 點新聞。\n"
+    "查/加假設用自然語言，詳情打 /guide。"
+)
+
+GUIDE_TEXT = (
+    "📖 Hypothesis Log 使用指南\n"
+    "────────────────────\n\n"
+    "【1. 新增假設】\n"
+    "用自然語言講，我會抽欄位再問你確認。要素：\n"
+    "  • 股票代號（例 MU）\n"
+    "  • 動作：買入 / 沽 / 觀察 / 持有\n"
+    "  • 入場價（例 145）\n"
+    "  • 預測方向：升 / 跌 / 橫行\n"
+    "  • 信心：1-5，或講「幾成」（7成→4）\n"
+    "  • 時框：1D/3D/1W/2W/1M/3M\n"
+    "例：「MU 買入 145，睇升，信心 7 成，1 個月」\n"
+    "我會顯示抽到嘅嘢，你覆 yes 寫入、no 取消。\n\n"
+    "【2. 查假設】\n"
+    "  「列出我嘅假設」\n"
+    "  「MU 嗰個假設點?」\n"
+    "  「近期有冇中?」\n\n"
+    "【3. 睇分析】\n"
+    "  「我勝率幾多?」\n"
+    "  「邊個訊號表現最好?」\n"
+    "  「按信心度嘅命中率?」\n\n"
+    "【4. 驗證假設 (verify)】\n"
+    "驗證係去 Hypothesis Log 網頁做（我暫時淨係讀，"
+    "verify 要喺個 app 撳）。每朝早報會提你邊啲假設到期要 verify，"
+    "到期就去 app 填實際結果（命中與否），"
+    "之後你就可以問我勝率統計。\n\n"
+    "想睇待驗證嘅，打 /report 即刻生成早報。"
 )
 
 
@@ -55,6 +83,10 @@ async def _handle_command(sender: str, text: str) -> bool:
 
     if cmd == "/help":
         await _reply(sender, HELP_TEXT)
+        return True
+
+    if cmd == "/guide":
+        await _reply(sender, GUIDE_TEXT)
         return True
 
     if cmd == "/forget":
