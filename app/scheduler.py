@@ -50,6 +50,7 @@ def start_scheduler() -> None:
         ),
         id="morning_report",
         replace_existing=True,
+        misfire_grace_time=300,  # 遲最多 5 分鐘都照做，唔會 miss
     )
     scheduler.add_job(
         run_news_alert,
@@ -60,6 +61,7 @@ def start_scheduler() -> None:
         ),
         id="news_alert",
         replace_existing=True,
+        misfire_grace_time=300,  # 遲最多 5 分鐘都照做，唔會 miss
     )
     scheduler.start()
     logger.info(
