@@ -58,10 +58,10 @@ async def route_intent(state: BotState) -> BotState:
         logger.exception("Intent routing failed, fallback to chat")
         label = "chat"
 
-    if "create" in label:
+    if "verify" in label:
+            intent = "hypothesis_verify"
+    elif "create" in label:
         intent = "hypothesis_create"
-    elif "hypothesis" in label:
-        intent = "hypothesis_query"
     elif "hypothesis" in label:
         intent = "hypothesis_query"
     elif "analysis" in label:
@@ -194,11 +194,11 @@ async def run_graph(user_text: str, sender: str) -> str:
     # If a hypothesis draft is awaiting confirmation, this message is the
     # answer (yes / no /補充) — handle it directly, skip intent routing.
     if hypothesis_verify.has_pending(sender):
-            confirm_reply = await hypothesis_verify.handle_confirmation(
-                sender, user_text
-            )
-            if confirm_reply is not None:
-                return confirm_reply
+        confirm_reply = await hypothesis_verify.handle_confirmation(
+            sender, user_text
+        )
+        if confirm_reply is not None:
+            return confirm_reply
 
     if hypothesis_create.has_pending(sender):
         confirm_reply = await hypothesis_create.handle_confirmation(
