@@ -52,6 +52,16 @@ class HypothesisClient:
         resp.raise_for_status()
         return resp.json()
 
+    async def verify_hypothesis(self, hypothesis_id: int, payload: dict) -> dict:
+        """POST /hypotheses/{id}/verify. Backend computes actual_direction,
+        is_hit and price_change_pct from verification_price. Raises
+        httpx.HTTPStatusError on 4xx/5xx so the caller can surface errors."""
+        url = f"{self.base}/hypotheses/{hypothesis_id}/verify"
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.post(url, json=payload)
+        resp.raise_for_status()
+        return resp.json()
+
     # --- Signals ---
     async def list_signals(self) -> list[dict]:
         data = await self._get("/signals")

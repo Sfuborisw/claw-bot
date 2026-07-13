@@ -21,6 +21,9 @@ class Settings(BaseSettings):
 
     # Hypothesis Log API (runs as a separate service, default port 8001)
     hypothesis_api_base: str = "http://localhost:8001"
+    # Must match Hypothesis Log's own setting — used only for the local
+    # hit/miss preview shown before verify confirmation.
+    sideways_threshold_pct: float = 2.0
 
     # Morning report schedule (local time, weekdays only)
     report_timezone: str = "America/Vancouver"

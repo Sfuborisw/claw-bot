@@ -20,6 +20,7 @@ from .claude_client import client, generate_reply
 from .config import settings
 from .hypothesis_client import hypothesis_client
 from . import hypothesis_create
+from . import hypothesis_verify
 
 logger = logging.getLogger("claw.graph")
 
@@ -43,10 +44,10 @@ async def route_intent(state: BotState) -> BotState:
                 "淨係回覆個 label，唔好有其他字：\n"
                 "- hypothesis_create：用戶想新增/記低一個交易假設"
                 "（通常會提到股票 + 買賣/睇升跌 + 價錢或信心）\n"
+                "- hypothesis_verify：用戶想驗證(verify)一個假設嘅結果"
+                "（通常會講 verify / 驗證 / 睇下中咗未 / 對咗價）\n"
                 "- hypothesis_query：查詢/睇現有交易假設、某股票嘅假設、"
                 "近期假設、假設有冇命中\n"
-                "- analysis：交易統計、勝率、命中率、按訊號或信心度嘅表現、相關性\n"
-                "- chat：其他一般對話、閒聊、問題\n"
             ),
             messages=[{"role": "user", "content": user_text}],
         )
@@ -59,6 +60,8 @@ async def route_intent(state: BotState) -> BotState:
 
     if "create" in label:
         intent = "hypothesis_create"
+    elif "hypothesis" in label:
+        intent = "hypothesis_query"
     elif "hypothesis" in label:
         intent = "hypothesis_query"
     elif "analysis" in label:
@@ -148,12 +151,19 @@ async def handle_create(state: BotState) -> BotState:
     )
     return {**state, "reply": reply}
 
+# --- Node: verify hypothesis (starts the confirm flow) ---
+async def handle_verify(state: BotState) -> BotState:
+    reply = await hypothesis_verify.start_verify(
+        state["sender"], state["user_text"]
+    )
+    return {**state, "reply": reply}
 
 def _build_graph():
     g = StateGraph(BotState)
     g.add_node("route", route_intent)
     g.add_node("hypothesis_query", handle_hypothesis)
     g.add_node("hypothesis_create", handle_create)
+    g.add_node("hypothesis_verify", handle_verify)
     g.add_node("analysis", handle_analysis)
     g.add_node("chat", handle_chat)
 
@@ -164,12 +174,14 @@ def _build_graph():
         {
             "hypothesis_query": "hypothesis_query",
             "hypothesis_create": "hypothesis_create",
+            "hypothesis_verify": "hypothesis_verify",
             "analysis": "analysis",
             "chat": "chat",
         },
     )
     g.add_edge("hypothesis_query", END)
     g.add_edge("hypothesis_create", END)
+    g.add_edge("hypothesis_verify", END)
     g.add_edge("analysis", END)
     g.add_edge("chat", END)
     return g.compile()
@@ -181,6 +193,13 @@ graph = _build_graph()
 async def run_graph(user_text: str, sender: str) -> str:
     # If a hypothesis draft is awaiting confirmation, this message is the
     # answer (yes / no /補充) — handle it directly, skip intent routing.
+    if hypothesis_verify.has_pending(sender):
+            confirm_reply = await hypothesis_verify.handle_confirmation(
+                sender, user_text
+            )
+            if confirm_reply is not None:
+                return confirm_reply
+
     if hypothesis_create.has_pending(sender):
         confirm_reply = await hypothesis_create.handle_confirmation(
             sender, user_text
