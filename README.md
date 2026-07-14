@@ -11,7 +11,7 @@ CLAW BOT goes beyond a passive chatbot: a **LangGraph** state machine classifies
 ## Features
 
 - **Agentic intent routing** — a LangGraph router uses Claude to classify each message and dispatch it to the right handler: hypothesis query, natural-language trade logging, statistical analysis, or memory-aware chat.
-- **Natural-language trade logging** — describe a trade idea in plain language; the agent extracts structured fields (ticker, direction, confidence, timeframe), confirms, then writes it to the Hypothesis Log API.
+- **Natural-language trade logging & verification** — describe a trade idea in plain language and the agent extracts structured fields (ticker, direction, confidence, timeframe), confirms, then writes it. Verify a hypothesis the same way — the agent auto-fetches the current price (or accepts a manual one), previews the hit/miss outcome, and confirms before writing. A complete create → query → verify loop over Signal.
 - **Proactive scheduled delivery** — APScheduler drives a daily pre-market briefing (watchlist quotes + hypotheses due for verification) and semiconductor/AI news digests, summarized by Claude.
 - **Persistent memory** — conversation history and user preferences are stored in SQLite for cross-session personalization.
 - **Multi-service integration** — orchestrates the Claude API (reasoning), the Hypothesis Log API (trading data), GNews (news), and yfinance (market quotes).
@@ -26,7 +26,8 @@ CLAW BOT goes beyond a passive chatbot: a **LangGraph** state machine classifies
                                           │
 Signal ─(ws)─► listener ─► bot ─► LangGraph router
    ▲                        │      ├─► hypothesis query ─┐
-   └──(REST send)─ signal   │      ├─► log trade         │─► Hypothesis Log API
+   └──(REST send)─ signal   │      ├─► log trade         │
+                            │      ├─► verify            │─► Hypothesis Log API
                             │      └─► analysis ─────────┘     (decoupled, HTTP)
                             ▼
                         SQLite (conversation memory + profile)
@@ -75,7 +76,10 @@ External services: Claude API · GNews · yfinance
 | `/report` | Generate the market briefing on demand |
 | `/news` | Check for semiconductor/AI news now |
 
-Natural-language examples: *"list my hypotheses"*, *"what's my hit rate?"*, *"MU buy at 145, bullish, confidence 4, 1 month"*.
+Natural-language examples:
+- Query: *"list my hypotheses"*, *"what's my hit rate?"*
+- Log: *"MU buy at 145, bullish, confidence 4, 1 month"*
+- Verify: *"verify MU"* (auto-fetches current price) or *"verify MU 168"* (manual price)
 
 ---
 
@@ -102,7 +106,7 @@ Link the Signal account once by visiting `http://localhost:8000/link` and scanni
 
 ## Project Status
 
-Built in five phases: Signal messaging foundation → Claude conversation + memory → Hypothesis Log integration (query / analysis / logging) → scheduled market briefings → news alerts. Actively maintained.
+Built in five phases: Signal messaging foundation → Claude conversation + memory → Hypothesis Log integration → scheduled market briefings → news alerts. The Hypothesis Log integration now supports a full loop over Signal — query, log, and verify hypotheses in natural language. Actively maintained.
 
 ---
 
