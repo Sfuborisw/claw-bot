@@ -108,6 +108,8 @@ Link the Signal account once by visiting `http://localhost:8000/link` and scanni
 
 Built in five phases: Signal messaging foundation → Claude conversation + memory → Hypothesis Log integration → scheduled market briefings → news alerts. The Hypothesis Log integration now supports a full loop over Signal — query, log, and verify hypotheses in natural language. Actively maintained.
 
+Future Feature: General AI Assistant + Social Network Account Track/Analysis
+
 ---
 
 ## Related
