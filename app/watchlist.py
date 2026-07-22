@@ -92,3 +92,32 @@ async def get_full_watchlist(apply_mute: bool = False) -> list[str]:
         muted = set(get_mutelist())
         combined = [tk for tk in combined if tk not in muted]
     return combined
+
+async def get_grouped_watchlist(apply_mute: bool = False) -> dict[str, list[str]]:
+    """Split the watchlist into three groups, order-stable:
+
+      - "manual"    : /watch'd but no hypothesis
+      - "both"      : /watch'd AND has a hypothesis
+      - "hypothesis": has a hypothesis but not /watch'd
+
+    When apply_mute=True, muted tickers are dropped from every group
+    (used for the quote sections of the morning report).
+    """
+    manual = get_manual_watchlist()
+    hyp = await get_hypothesis_tickers()
+    manual_set, hyp_set = set(manual), set(hyp)
+    muted = set(get_mutelist()) if apply_mute else set()
+
+    def keep(tk: str) -> bool:
+        return tk not in muted
+
+    # Preserve a stable order: manual first, then hypothesis-only.
+    manual_only, both = [], []
+    for tk in manual:
+        if not keep(tk):
+            continue
+        (both if tk in hyp_set else manual_only).append(tk)
+
+    hyp_only = [tk for tk in hyp if tk not in manual_set and keep(tk)]
+
+    return {"manual": manual_only, "both": both, "hypothesis": hyp_only}

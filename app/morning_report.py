@@ -15,18 +15,37 @@ from .hypothesis_client import hypothesis_client
 logger = logging.getLogger("claw.report")
 
 
-async def _quotes_section() -> str:
-    tickers = await watchlist.get_full_watchlist(apply_mute=True)
+async def _one_group_lines(tickers: list[str]) -> str | None:
+    """Fetch and format quotes for one group. None if the group is empty."""
     if not tickers:
-        return "📈 關注清單：（空）\n用 /watch MU 加股票，或者落個假設。"
+        return None
     quotes = await market.get_quotes(tickers)
     if not quotes:
-        return "📈 關注清單：攞唔到報價（Yahoo 可能暫時 rate-limit）。"
+        return "（攞唔到報價，Yahoo 可能暫時 rate-limit）"
     lines = "\n".join(market.format_quote(q) for q in quotes)
     missing = set(tickers) - {q["ticker"] for q in quotes}
     if missing:
         lines += f"\n（攞唔到：{', '.join(sorted(missing))}）"
-    return f"📈 關注清單報價：\n{lines}"
+    return lines
+
+
+async def _quotes_section() -> str:
+    groups = await watchlist.get_grouped_watchlist(apply_mute=True)
+    if not any(groups.values()):
+        return "📈 關注清單：（空）\n用 /watch MU 加股票，或者落個假設。"
+
+    titles = {
+        "manual": "📈 手動關注",
+        "both": "📈 又關注又落注",
+        "hypothesis": "📈 來自假設",
+    }
+    sections = []
+    for key in ("manual", "both", "hypothesis"):
+        block = await _one_group_lines(groups[key])
+        if block is None:
+            continue  # empty group — skip the header entirely
+        sections.append(f"{titles[key]}：\n{block}")
+    return "\n\n".join(sections)
 
 
 async def _due_hypotheses_section() -> str:

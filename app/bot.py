@@ -124,13 +124,14 @@ async def _handle_command(sender: str, text: str) -> bool:
         return True
 
     if cmd == "/watchlist":
-        full = await watchlist.get_full_watchlist()
-        manual = watchlist.get_manual_watchlist()
+        # apply_mute=False so muted tickers still show in the list —
+        # they're just marked separately below.
+        groups = await watchlist.get_grouped_watchlist(apply_mute=False)
         muted = watchlist.get_mutelist()
-        auto = [t for t in full if t not in manual]
         msg = "👀 關注清單：\n"
-        msg += f"  手動：{', '.join(manual) or '（無）'}\n"
-        msg += f"  來自假設：{', '.join(auto) or '（無）'}"
+        msg += f"  手動：{', '.join(groups['manual']) or '（無）'}\n"
+        msg += f"  又關注又落注：{', '.join(groups['both']) or '（無）'}\n"
+        msg += f"  來自假設：{', '.join(groups['hypothesis']) or '（無）'}"
         if muted:
             msg += f"\n  🔇 靜音（早報唔出價）：{', '.join(muted)}"
         await _reply(sender, msg)
