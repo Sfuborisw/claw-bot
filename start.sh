@@ -10,7 +10,8 @@ set -e
 cd "$(dirname "$0")"
 
 # 由 .env 讀你個 signal 號碼，用嚟確認帳號 load 咗未
-SIGNAL_NUMBER=$(grep -E '^SIGNAL_NUMBER=' .env | cut -d= -f2- | tr -d '"' | tr -d "'")
+# SIGNAL_NUMBER=$(grep -E '^SIGNAL_NUMBER=' .env | cut -d= -f2- | tr -d '"' | tr -d "'")
+SIGNAL_NUMBER=$(grep -E '^SIGNAL_NUMBER=' .env | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r')
 
 echo "🦞 啟動 signal-cli 容器..."
 docker compose up -d
@@ -18,7 +19,7 @@ docker compose up -d
 # 等帳號真正 load。最多試 2 個 restart cycle。
 account_ready() {
   # 回 0（true）如果 /v1/accounts 包含我哋個號碼
-  curl -sf http://localhost:8080/v1/accounts 2>/dev/null | grep -q "$SIGNAL_NUMBER"
+  curl -sf http://localhost:8080/v1/accounts 2>/dev/null | grep -qF "$SIGNAL_NUMBER"
 }
 
 for cycle in 1 2 3; do
