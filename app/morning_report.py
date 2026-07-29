@@ -9,7 +9,7 @@ Sent via Signal to the owner. Phase 4b will add a matplotlib chart.
 import datetime as dt
 import logging
 
-from . import market, watchlist
+from . import db, market, watchlist
 from .hypothesis_client import hypothesis_client
 
 logger = logging.getLogger("claw.report")
@@ -85,15 +85,29 @@ async def _due_hypotheses_section() -> str:
     return "⏳ 待驗證假設（記得去 verify）：\n" + "\n".join(lines)
 
 
+def _reminders_section() -> str | None:
+    """All saved reminders. None if the inbox is empty (skip the
+    section entirely, matching the quotes-section skip pattern)."""
+    rows = db.list_reminders()
+    if not rows:
+        return None
+    lines = "\n".join(f"  #{r['id']} · {r['content']}" for r in rows)
+    return f"💡 Idea Inbox（{len(rows)} 個）：\n{lines}"
+
+
 async def build_report() -> str:
     """Assemble the full morning report text."""
     today_str = dt.date.today().strftime("%Y-%m-%d (%a)")
     quotes = await _quotes_section()
     due = await _due_hypotheses_section()
+    body_sections = [quotes, due]
+    rems = _reminders_section()
+    if rems is not None:
+        body_sections.append(rems)
+    body = "\n\n".join(body_sections)
     return (
         f"🦞 CLAW BOT 早報 · {today_str}\n"
         f"{'─' * 20}\n"
-        f"{quotes}\n\n"
-        f"{due}\n\n"
+        f"{body}\n\n"
         f"祝今日順利 📊"
     )

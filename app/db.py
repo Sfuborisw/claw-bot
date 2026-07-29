@@ -42,6 +42,16 @@ class Profile(Base):
     value: Mapped[str] = mapped_column(Text)
 
 
+class Reminder(Base):
+    __tablename__ = "reminders"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    content: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = mapped_column(
+        default=lambda: dt.datetime.now(dt.timezone.utc)
+    )
+
+
 class SeenNews(Base):
     __tablename__ = "seen_news"
 
@@ -101,6 +111,38 @@ def clear_messages() -> int:
             session.delete(m)
         session.commit()
     return count
+
+
+def add_reminder(content: str) -> int:
+    """Insert a reminder and return its id."""
+    with Session(engine) as session:
+        row = Reminder(content=content)
+        session.add(row)
+        session.commit()
+        return row.id
+
+
+def list_reminders() -> list[dict]:
+    """All reminders, oldest first."""
+    with Session(engine) as session:
+        rows = session.scalars(
+            select(Reminder).order_by(Reminder.id)
+        ).all()
+    return [
+        {"id": r.id, "content": r.content, "created_at": r.created_at}
+        for r in rows
+    ]
+
+
+def delete_reminder(reminder_id: int) -> bool:
+    """Delete by id. Returns False if it didn't exist."""
+    with Session(engine) as session:
+        row = session.get(Reminder, reminder_id)
+        if row is None:
+            return False
+        session.delete(row)
+        session.commit()
+        return True
 
 
 def filter_unseen_news(keys: list[str]) -> list[str]:

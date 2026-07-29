@@ -5,7 +5,7 @@ goes to Claude with stored conversation context.
 """
 import logging
 
-from . import db, watchlist
+from . import db, reminders, watchlist
 from .graph import run_graph
 from .news_alert import run_news_alert
 from .scheduler import send_morning_report
@@ -31,10 +31,15 @@ HELP_TEXT = (
     "  /watchlist      — 睇關注清單\n"
     "  /mute <股票>    — 早報唔出佢股價\n"
     "  /unmute <股票>  — 取消靜音\n"
+    "  /remindme <想法或連結> — 存低一個 reminder 💡\n"
+    "  /reminders      — 列出全部 reminder\n"
+    "  /remindme del <編號> — 刪除某個 reminder\n"
     "  /report         — 即刻生成早報\n"
     "  /news           — 即刻檢查半導體/AI 新聞\n\n"
     "自動功能：交易日 7am 早報；每日 0/8/16 點新聞。\n"
-    "查/加假設用自然語言，詳情打 /guide。"
+    "查/加假設用自然語言，詳情打 /guide。\n"
+    "貼 link 或者話「記住呢個」，我會問你要唔要存做 reminder；"
+    "早報會列晒全部 reminder。"
 )
 
 GUIDE_TEXT = (
@@ -156,6 +161,25 @@ async def _handle_command(sender: str, text: str) -> bool:
     if cmd == "/muted":
         muted = watchlist.get_mutelist()
         await _reply(sender, f"🔇 靜音清單：{', '.join(muted) or '（無）'}")
+        return True
+
+    if cmd == "/remindme":
+        if not arg:
+            await _reply(
+                sender,
+                "用法：/remindme <想法或連結>\n刪除：/remindme del <編號>",
+            )
+            return True
+        # "/remindme del 3" -> delete; anything else is content to save.
+        first, _, rest = arg.partition(" ")
+        if first.lower() == "del":
+            await _reply(sender, reminders.delete(rest))
+            return True
+        await _reply(sender, reminders.add(arg))
+        return True
+
+    if cmd == "/reminders":
+        await _reply(sender, reminders.list_text())
         return True
 
     if cmd == "/report":

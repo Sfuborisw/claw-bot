@@ -21,6 +21,7 @@ from .config import settings
 from .hypothesis_client import hypothesis_client
 from . import hypothesis_create
 from . import hypothesis_verify
+from . import reminders
 
 logger = logging.getLogger("claw.graph")
 
@@ -48,6 +49,11 @@ async def route_intent(state: BotState) -> BotState:
                 "（通常會講 verify / 驗證 / 睇下中咗未 / 對咗價）\n"
                 "- hypothesis_query：查詢/睇現有交易假設、某股票嘅假設、"
                 "近期假設、假設有冇命中\n"
+                "- reminder_create：用戶想記低一個想法或連結做提醒"
+                "（例如成句淨係得一條 URL、或者「記住睇呢個」"
+                "「呢個 idea 唔錯，記低佢」呢類語氣）。"
+                "如果佢係想討論條 link 嘅內容、問問題、或者叫你分析，"
+                "唔好分做呢類。\n"
             ),
             messages=[{"role": "user", "content": user_text}],
         )
@@ -58,8 +64,12 @@ async def route_intent(state: BotState) -> BotState:
         logger.exception("Intent routing failed, fallback to chat")
         label = "chat"
 
-    if "verify" in label:
-            intent = "hypothesis_verify"
+    # NB: check "reminder" BEFORE "create" — the label
+    # "reminder_create" contains both substrings.
+    if "reminder" in label:
+        intent = "reminder_create"
+    elif "verify" in label:
+        intent = "hypothesis_verify"
     elif "create" in label:
         intent = "hypothesis_create"
     elif "hypothesis" in label:
@@ -151,6 +161,12 @@ async def handle_create(state: BotState) -> BotState:
     )
     return {**state, "reply": reply}
 
+# --- Node: reminder (asks for confirmation, never writes directly) ---
+async def handle_reminder(state: BotState) -> BotState:
+    reply = reminders.start_confirm(state["sender"], state["user_text"])
+    return {**state, "reply": reply}
+
+
 # --- Node: verify hypothesis (starts the confirm flow) ---
 async def handle_verify(state: BotState) -> BotState:
     reply = await hypothesis_verify.start_verify(
@@ -164,6 +180,7 @@ def _build_graph():
     g.add_node("hypothesis_query", handle_hypothesis)
     g.add_node("hypothesis_create", handle_create)
     g.add_node("hypothesis_verify", handle_verify)
+    g.add_node("reminder_create", handle_reminder)
     g.add_node("analysis", handle_analysis)
     g.add_node("chat", handle_chat)
 
@@ -175,6 +192,7 @@ def _build_graph():
             "hypothesis_query": "hypothesis_query",
             "hypothesis_create": "hypothesis_create",
             "hypothesis_verify": "hypothesis_verify",
+            "reminder_create": "reminder_create",
             "analysis": "analysis",
             "chat": "chat",
         },
@@ -182,6 +200,7 @@ def _build_graph():
     g.add_edge("hypothesis_query", END)
     g.add_edge("hypothesis_create", END)
     g.add_edge("hypothesis_verify", END)
+    g.add_edge("reminder_create", END)
     g.add_edge("analysis", END)
     g.add_edge("chat", END)
     return g.compile()
@@ -204,6 +223,14 @@ async def run_graph(user_text: str, sender: str) -> str:
         confirm_reply = await hypothesis_create.handle_confirmation(
             sender, user_text
         )
+        if confirm_reply is not None:
+            return confirm_reply
+
+    # Reminder confirm: sync (no API call). If the answer is neither
+    # yes nor no, handle_confirmation drops the pending draft and
+    # returns None, and this message routes normally below.
+    if reminders.has_pending(sender):
+        confirm_reply = reminders.handle_confirmation(sender, user_text)
         if confirm_reply is not None:
             return confirm_reply
 
